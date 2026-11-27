@@ -3,6 +3,7 @@ package com.shop1c.security;
 
 import com.shop1c.entity.Users;
 import com.shop1c.repository.UsersRepository;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,23 +43,35 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String token = authHeader.substring(7);
-        String username = jwtService.extractUsername(token);
 
-        if (username != null &&
-                SecurityContextHolder.getContext().getAuthentication() == null) {
+        if (token.isBlank()) {
+            filterChain.doFilter(request, response);
+            return;
+        }
 
-            Users user = userRepository.findByEmail(username).orElse(null);
+        try {
+            if (SecurityContextHolder.getContext().getAuthentication() == null) {
+                String username = jwtService.extractUsername(token);
 
-            if (user != null && jwtService.isValid(token, user)) {
+                if (username != null) {
+                    Users user = userRepository.findByEmail(username).orElse(null);
 
-                UsernamePasswordAuthenticationToken auth =
-                        new UsernamePasswordAuthenticationToken(
-                                user, null,
-                                List.of(new SimpleGrantedAuthority(user.getRole().toValue()))
-                        );
+                    if (user != null && jwtService.isValid(token, user)) {
+                        UsernamePasswordAuthenticationToken auth =
+                                new UsernamePasswordAuthenticationToken(
+                                        user,
+                                        null,
+                                        List.of(new SimpleGrantedAuthority(
+                                                "ROLE_" + user.getRole().toValue()
+                                        ))
+                                );
 
-                SecurityContextHolder.getContext().setAuthentication(auth);
+                        SecurityContextHolder.getContext().setAuthentication(auth);
+                    }
+                }
             }
+        } catch (JwtException | IllegalArgumentException e) {
+            SecurityContextHolder.clearContext();
         }
 
         filterChain.doFilter(request, response);
